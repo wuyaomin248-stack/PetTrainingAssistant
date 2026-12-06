@@ -2,20 +2,20 @@
 
 选一只要培养的奇波，自动比较六维潜能；新获得同种、更高潜能的奇波时，**横幅 + 提示音提醒**，直接告诉你哪项能提升。
 
-**0.2.2 · Windows x64 · Cabbird 1.2.0**
+**0.2.3 · Windows x64 · Cabbird 1.2.0**
 
-仅在 **WeGame 客户端**有加载记录，其他客户端需自行适配；新版横幅和声音的游戏内效果仍待实测。
+仅在 **WeGame 客户端**有加载记录，其他客户端需自行适配；真实捕获后的 6 秒显示时长和实际听感仍待游戏内确认。
 
-**[下载安装包](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases/download/v0.2.2/PetTrainingAssistant-0.2.2.zip)** · **[使用说明 / 傻瓜教程](docs/QUICKSTART.zh-CN.md)** · [免责声明](DISCLAIMER.md) · [全部版本](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases)
+**[下载安装包](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases/download/v0.2.3/PetTrainingAssistant-0.2.3.zip)** · **[使用说明 / 傻瓜教程](docs/QUICKSTART.zh-CN.md)** · [免责声明](DISCLAIMER.md) · [全部版本](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases)
 
 ## 使用说明
 
 1. **退出游戏**，解压安装包，把整个 `PetTrainingAssistant` 文件夹放到 `Cabbird/plugins/`。
 2. 用 Cabbird 启动游戏，进入大世界，按 **Insert → 插件 → 已安装 → 奇波培养助手**，启用并打开窗口。
 3. 点 **“选择奇波”**，搜名字，点 **“选它培养”**；无需查宠物 ID。
-4. 勾选 **“更好陪练提醒”** 和 **“提示音”**，点 **“测试提醒”** 看示例，再点 **“关闭测试”**。
+4. 勾选 **“更好陪练提醒”** 和 **“提示音”**，点 **“测试提醒”** 看示例，6 秒自动收起，也可点 **“关闭测试”**。
 5. 正常去抓奇波。新同种奇波任意一维潜能更高时，显示名字和差值，例如 **攻击：4 → 5（+1）**。
-6. 看完点 **“全部已查看”**，提醒就会收起。
+6. 横幅 **6 秒后自动收起**；详情留在 **“查看提醒”**，看完点 **“全部已查看”**。
 
 普通使用下载上面的安装包；`Source code` 是源码。装好后应直接有 `Cabbird/plugins/PetTrainingAssistant/plugin.dll`。
 
@@ -33,18 +33,17 @@
 
 已有陪练在列表里查看；首次启用或换培养对象时，不把旧背包当成新捕获。插件负责比较和提醒，**捕获、锻炼由你在游戏里操作**。
 
-## 0.2.2 更新
+## 0.2.3 更新
 
-- 新增屏幕上方醒目横幅，助手窗口隐藏或折叠后仍显示
-- 每批新陪练响一次，可单独关闭声音
-- “全部已查看”同时收起横幅和通知
-- 保留紧凑窗口、原培养对象和设置
+- 横幅与通知改为 **6 秒后自动收起**，测试提醒同步
+- 未读陪练保留在提醒列表；新批次重新计时，普通刷新不延长
+- 保留提示音、紧凑窗口、原培养对象和设置
 
 ## 源码与验证
 
-[构建方法](BUILD.md) · [文件校验值](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases/download/v0.2.2/SHA256SUMS.txt)
+[构建方法](BUILD.md) · [文件校验值](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases/download/v0.2.3/SHA256SUMS.txt)
 
-严格编译、六维比较、排序、去重、提醒和公开 DLL 回调测试已通过，已有 WeGame 热加载记录；**真实新捕获后的横幅、实际听感及展开布局仍待游戏内确认**。
+严格编译、六维比较、排序、去重、提醒及公开 DLL 回调测试已通过；5999 / 6000 毫秒边界、未读保留和新批次重新计时有回归验证，已有 WeGame 热加载记录。**真实新捕获后的 6 秒画面、实际听感及展开布局仍待游戏内确认**。
 
 本项目为非官方 Mod，采用 [AGPL-3.0-only](LICENSE)；公开 SDK 来自 [Cabbird v1.2.0](https://github.com/CabbirdAP/Cabbird/tree/v1.2.0)，见 [来源说明](NOTICE.md)。不附游戏文件、账号数据或个人配置。
 

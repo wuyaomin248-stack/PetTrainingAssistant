@@ -48,8 +48,9 @@ typedef struct FieldCache { Cls *cls; const char *name, *type; Field *value; } F
 typedef struct Candidate { size_t index; unsigned dimensions; uint64_t gain, guid; } Candidate;
 #define PAGE_SIZE 8
 #define ALERT_HISTORY 16
+#define REMINDER_MS 6000
 typedef struct AlertRow { char heading[512], details[1800]; } AlertRow;
-typedef struct Inbox { uint64_t total; size_t count; int demo; AlertRow rows[ALERT_HISTORY]; } Inbox;
+typedef struct Inbox { uint64_t total; ULONGLONG banner_until; size_t count; int demo; AlertRow rows[ALERT_HISTORY]; } Inbox;
 enum { ALERT_ACK=1, ALERT_TEST=2, ALERT_TEST_CLOSE=4 };
 typedef struct Context {
     const CabbirdCoreServiceV1 *core;
@@ -307,6 +308,11 @@ static void queue_sound(Context *c) {
 }
 static void alert_controls(Context *c) {
     LONG command=InterlockedExchange(&c->alert_command,0);
+    AcquireSRWLockExclusive(&c->lock);
+    int expired_demo=c->inbox.demo&&GetTickCount64()>=c->inbox.banner_until;
+    if(expired_demo)c->inbox.demo=0;
+    int empty=c->inbox.total==0;ReleaseSRWLockExclusive(&c->lock);
+    if(expired_demo&&empty)c->windows->set_open(c->windows->user,c->alert_window,0);
     if(command&ALERT_ACK) {
         AcquireSRWLockExclusive(&c->lock);memset(&c->inbox,0,sizeof(c->inbox));ReleaseSRWLockExclusive(&c->lock);
         c->windows->set_open(c->windows->user,c->alert_window,0);
@@ -320,7 +326,7 @@ static void alert_controls(Context *c) {
         if(empty)c->windows->set_open(c->windows->user,c->alert_window,0);
     }
     if(command&ALERT_TEST) {
-        AcquireSRWLockExclusive(&c->lock);c->inbox.demo=1;ReleaseSRWLockExclusive(&c->lock);
+        AcquireSRWLockExclusive(&c->lock);c->inbox.demo=1;c->inbox.banner_until=GetTickCount64()+REMINDER_MS;ReleaseSRWLockExclusive(&c->lock);
         c->windows->set_open(c->windows->user,c->alert_window,1);queue_sound(c);
     }
 }
@@ -353,11 +359,12 @@ static void publish(Context *c) {
             ++c->inbox.total;c->inbox.demo=0;
             ReleaseSRWLockExclusive(&c->lock);
         }
+        AcquireSRWLockExclusive(&c->lock);c->inbox.banner_until=GetTickCount64()+REMINDER_MS;ReleaseSRWLockExclusive(&c->lock);
         if(shown<alert_count){char n[32],s[128];snprintf(n,sizeof(n),"%llu",(unsigned long long)(alert_count-shown));CabbirdStringViewV1 a[]={sv(n)};tr(c,"notice.more","{0} more: open candidate list",a,1,s,sizeof(s));strncat(body,s,sizeof(body)-strlen(body)-1);}
         tr(c,"notice.title","New training partner",NULL,0,title,sizeof(title));
         if(c->notice.id)c->notifications->dismiss(c->notifications->user,c->notice);
         c->notice.id=0;c->notice.generation=0;
-        c->notifications->post(c->notifications->user,CABBIRD_NOTIFICATION_V1_INFO,sv(title),sv(body),10000,&c->notice);
+        c->notifications->post(c->notifications->user,CABBIRD_NOTIFICATION_V1_INFO,sv(title),sv(body),REMINDER_MS,&c->notice);
         c->windows->set_open(c->windows->user,c->window,1);
         c->windows->set_open(c->windows->user,c->alert_window,1);queue_sound(c);
         char log[160];snprintf(log,sizeof(log),"PetTrainingAssistant new_improving=%llu",(unsigned long long)alert_count);c->core->log(c->core->user,1,sv(log));
@@ -614,19 +621,19 @@ static void banner_line(Context *c,const char *text,float x,float *y,float width
 }
 static void draw_banner(Context *c) {
     const Inbox *in=&c->inbox_render;const CabbirdUiServiceV1 *ui=c->ui;
-    if((!in->total&&!in->demo)||ui->struct_size<offsetof(CabbirdUiServiceV1,overlay_text)+sizeof(ui->overlay_text)||
+    if((!in->total&&!in->demo)||GetTickCount64()>=in->banner_until||ui->struct_size<offsetof(CabbirdUiServiceV1,overlay_text)+sizeof(ui->overlay_text)||
        !ui->overlay_viewport_size||!ui->overlay_rect_filled||!ui->overlay_measure_text||!ui->overlay_text)return;
     float vw=0,vh=0;ui->overlay_viewport_size(ui->user,&vw,&vh);if(vw<320||vh<280)return;
     int demo=!in->total;char heading[512],details[1800],title[256],hint[256],more[256];unsigned lines=0;
     if(demo) {
         tr(c,"notice.test.title","Reminder test - no pet was caught",NULL,0,title,sizeof(title));
         tr(c,"notice.test.body","Example: Attack 4 -> 5 (+1)",NULL,0,details,sizeof(details));heading[0]=0;
-        tr(c,"banner.test.hint","Close the test in the training assistant",NULL,0,hint,sizeof(hint));
+        tr(c,"banner.test.hint","Closes automatically after 6 seconds",NULL,0,hint,sizeof(hint));
     } else {
         char count[24];snprintf(count,sizeof(count),"%llu",(unsigned long long)in->total);CabbirdStringViewV1 args[]={sv(count)};
         tr(c,"banner.title","{0} new partners - potential upgrades",args,1,title,sizeof(title));
         const AlertRow *row=&in->rows[in->count-1];copy(heading,sizeof(heading),row->heading);copy(details,sizeof(details),row->details);
-        tr(c,"banner.hint","Training assistant -> All reviewed to dismiss",NULL,0,hint,sizeof(hint));
+        tr(c,"banner.hint","Closes after 6 seconds; details remain in the training assistant",NULL,0,hint,sizeof(hint));
     }
     for(const char *p=details;*p;p++)if(p==details||p[-1]=='\n')++lines;
     unsigned shown=lines>3?3:lines;more[0]=0;
@@ -843,6 +850,6 @@ static CabbirdStatusV1 CABBIRD_CALL stop(void *raw,uint32_t deadline) {
 static void CABBIRD_CALL unload(void *raw) { if(raw)HeapFree(GetProcessHeap(),0,raw); }
 CABBIRD_SDK_EXPORT CabbirdStatusV1 CABBIRD_CALL CabbirdPluginEntryV1(CabbirdPluginDescriptorV1 *d) {
     if(!d||d->struct_size<sizeof(*d)||d->api_major!=1)return status(1,"invalid descriptor");
-    d->api_minor=0;d->id=sv("local.pet-training-assistant");d->name=sv("Pet Training Assistant");d->author=sv("Local");d->version=sv("0.2.2");
+    d->api_minor=0;d->id=sv("local.pet-training-assistant");d->name=sv("Pet Training Assistant");d->author=sv("Local");d->version=sv("0.2.3");
     d->on_load=load;d->on_start=start;d->on_stop=stop;d->on_unload=unload;d->on_update=update;d->on_draw=draw;return status(0,NULL);
 }
