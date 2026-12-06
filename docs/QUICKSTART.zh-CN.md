@@ -2,6 +2,8 @@
 
 **需要：Windows x64 + Cabbird 1.2.0。** 仅有 WeGame 加载记录，其他客户端自行适配。
 
+使用前请阅读[免责声明](../DISCLAIMER.md)。插件负责比较和提醒，捕获与锻炼需手动操作。
+
 ## 1. 下载和安装
 
 1. 还没有 Cabbird？先按 [Cabbird 安装教程](https://github.com/CabbirdAP/Cabbird/blob/v1.2.0/docs/user-guide/installation.md)装好宿主。

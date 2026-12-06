@@ -6,9 +6,9 @@
 
 仅在 **WeGame 客户端**有加载记录，其他客户端需自行适配；新版横幅和声音的游戏内效果仍待实测。
 
-**[下载安装包](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases/download/v0.2.2/PetTrainingAssistant-0.2.2.zip)** · **[傻瓜教程](docs/QUICKSTART.zh-CN.md)** · [全部版本](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases)
+**[下载安装包](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases/download/v0.2.2/PetTrainingAssistant-0.2.2.zip)** · **[使用说明 / 傻瓜教程](docs/QUICKSTART.zh-CN.md)** · [免责声明](DISCLAIMER.md) · [全部版本](https://github.com/wuyaomin248-stack/PetTrainingAssistant/releases)
 
-## 照着做
+## 使用说明
 
 1. **退出游戏**，解压安装包，把整个 `PetTrainingAssistant` 文件夹放到 `Cabbird/plugins/`。
 2. 用 Cabbird 启动游戏，进入大世界，按 **Insert → 插件 → 已安装 → 奇波培养助手**，启用并打开窗口。
@@ -47,3 +47,11 @@
 严格编译、六维比较、排序、去重、提醒和公开 DLL 回调测试已通过，已有 WeGame 热加载记录；**真实新捕获后的横幅、实际听感及展开布局仍待游戏内确认**。
 
 本项目为非官方 Mod，采用 [AGPL-3.0-only](LICENSE)；公开 SDK 来自 [Cabbird v1.2.0](https://github.com/CabbirdAP/Cabbird/tree/v1.2.0)，见 [来源说明](NOTICE.md)。不附游戏文件、账号数据或个人配置。
+
+## 免责声明
+
+- 本项目与游戏官方无关联，游戏名称、商标和素材归各自权利人所有。
+- 软件按“现状”提供，不承诺兼容性、稳定性或培养收益；游戏更新、插件冲突可能导致失效、崩溃或数据损失，使用 Mod 可能带来账号处罚。
+- 使用者应自行了解并遵守游戏协议和适用法律，自行判断是否使用；责任范围以适用法律及 AGPL-3.0-only 为准。
+
+[阅读完整免责声明](DISCLAIMER.md)
