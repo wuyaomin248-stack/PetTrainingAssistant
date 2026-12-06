@@ -1,0 +1,21 @@
+# Generated build products
+/PetTrainingAssistant/out/
+__pycache__/
+*.py[cod]
+*.exe
+*.dll
+*.o
+*.obj
+*.log
+*.zip
+
+# Local-only data
+.temp/
+config/
+state/
+.env
+.env.*
+*.pem
+*.key
+.vscode/
+.idea/

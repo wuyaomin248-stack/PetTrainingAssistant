@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "id": "local.pet-training-assistant",
+  "name": "Pet Training Assistant",
+  "description": "Tracks an owned pet's six potential dimensions and notifies when a newly obtained matching pet has a higher trainable potential level",
+  "author": "Local",
+  "license": "AGPL-3.0-only",
+  "version": "0.2.2",
+  "entry": "plugin.dll",
+  "api": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "games": ["ap"],
+  "builds": ["ap-*"],
+  "loadPhase": "game-ready",
+  "services": [
+    {"id": "cabbird.core", "minVersion": 1},
+    {"id": "cabbird.ui", "minVersion": 1},
+    {"id": "cabbird.window", "minVersion": 1},
+    {"id": "cabbird.unity.il2cpp", "minVersion": 1},
+    {"id": "cabbird.localization", "minVersion": 1},
+    {"id": "cabbird.config", "minVersion": 1},
+    {"id": "cabbird.json", "minVersion": 1},
+    {"id": "cabbird.scheduler", "minVersion": 1},
+    {"id": "cabbird.notifications", "minVersion": 1}
+  ],
+  "capabilities": ["ui", "ui-window", "ui-overlay", "unity-il2cpp", "configuration", "json", "scheduler", "notifications"]
+}
