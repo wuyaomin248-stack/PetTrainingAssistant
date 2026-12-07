@@ -45,7 +45,7 @@ typedef struct MethodCache {
     unsigned n; int stat; const Method *value;
 } MethodCache;
 typedef struct FieldCache { Cls *cls; const char *name, *type; Field *value; } FieldCache;
-typedef struct Candidate { size_t index; unsigned dimensions; uint64_t gain, guid; } Candidate;
+typedef struct Candidate { size_t index; unsigned dimensions, focus_gain; uint64_t gain, guid; } Candidate;
 #define PAGE_SIZE 8
 #define ALERT_HISTORY 16
 #define REMINDER_MS 6000
@@ -65,14 +65,16 @@ typedef struct Context {
     CabbirdGenerationHandleV1 window, alert_window, notice;
     SRWLOCK lock;
     uint64_t target, settings_revision, saved_revision;
-    int reminders, sound, save_queued, started, page;
+    int reminders, sound, same_species, save_queued, started, page;
+    unsigned focus_attr;
     volatile LONG alert_command;
     Inbox inbox, inbox_render;
     int alert_page;
     /* Render-only navigation and disclosure state, not user preferences. */
     int choosing, show_identity, candidate_page;
     uint64_t candidate_revision, candidate_target;
-    size_t candidate_count;
+    unsigned candidate_focus;
+    size_t candidate_count, usable_count, same_count, protected_count, unknown_count;
     Candidate candidates[PT_MAX_PETS];
     unsigned best_levels[6];
     char filter[192];
@@ -96,7 +98,8 @@ typedef struct Work {
 static const char schema[] =
     "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"targetGuid\",\"reminders\",\"filter\"],"
     "\"properties\":{\"targetGuid\":{\"type\":\"string\",\"pattern\":\"^[0-9]{1,20}$\"},"
-    "\"reminders\":{\"type\":\"boolean\"},\"sound\":{\"type\":\"boolean\"},\"filter\":{\"type\":\"string\",\"maxLength\":191}}}";
+    "\"reminders\":{\"type\":\"boolean\"},\"sound\":{\"type\":\"boolean\"},\"filter\":{\"type\":\"string\",\"maxLength\":191},"
+    "\"sameSpeciesOnly\":{\"type\":\"boolean\"},\"focusAttrId\":{\"type\":\"string\",\"pattern\":\"^[0-9]{1,10}$\"}}}";
 static CabbirdStringViewV1 sv(const char *s) { CabbirdStringViewV1 v={s,strlen(s)}; return v; }
 static CabbirdByteSpanV1 bytes(const char *s) { CabbirdByteSpanV1 b={(const uint8_t*)s,strlen(s)}; return b; }
 static CabbirdStatusV1 status(unsigned code,const char *s) {
@@ -461,7 +464,21 @@ static int load_settings(Context *c) {
     if(json_field(c,doc,"sound",&child)) {
         s=c->json->boolean_value(c->json->user,child,&sound);c->json->release(c->json->user,child);child.id=0;if(!OK(s))goto done;
     }
-    c->target=target;c->reminders=reminders!=0;c->sound=sound!=0;copy(c->filter,sizeof(c->filter),filter);valid=1;
+    int32_t same_species=0;unsigned focus_attr=0;
+    if(json_field(c,doc,"sameSpeciesOnly",&child)) {
+        s=c->json->boolean_value(c->json->user,child,&same_species);c->json->release(c->json->user,child);child.id=0;if(!OK(s))goto done;
+    }
+    if(json_field(c,doc,"focusAttrId",&child)) {
+        char value[12];len=sizeof(value);
+        s=c->json->string_value(c->json->user,child,value,&len);c->json->release(c->json->user,child);child.id=0;
+        if(!OK(s)||len<2||len>11||value[len-1])goto done;
+        for(size_t i=0;i<len-1;i++)if(value[i]<'0'||value[i]>'9')goto done;
+        errno=0;unsigned long long parsed=strtoull(value,&end,10);
+        if(errno==ERANGE||!end||*end||parsed>UINT32_MAX)goto done;
+        focus_attr=(unsigned)parsed;
+    }
+    c->target=target;c->reminders=reminders!=0;c->sound=sound!=0;c->same_species=same_species!=0;c->focus_attr=focus_attr;
+    copy(c->filter,sizeof(c->filter),filter);valid=1;
 done:
     if(child.id)c->json->release(c->json->user,child);
     c->json->release(c->json->user,doc);return valid;
@@ -476,11 +493,13 @@ static void quote(const char *in,char *out) {
     *out++='"';*out=0;
 }
 static int save_settings(Context *c) {
-    char filter[192],quoted[1154],doc[1400];uint64_t target,revision;int reminders,sound;
-    AcquireSRWLockShared(&c->lock);target=c->target;reminders=c->reminders;sound=c->sound;revision=c->settings_revision;copy(filter,sizeof(filter),c->filter);ReleaseSRWLockShared(&c->lock);
+    char filter[192],quoted[1154],doc[1536];uint64_t target,revision;int reminders,sound,same_species;unsigned focus_attr;
+    AcquireSRWLockShared(&c->lock);target=c->target;reminders=c->reminders;sound=c->sound;same_species=c->same_species;focus_attr=c->focus_attr;
+    revision=c->settings_revision;copy(filter,sizeof(filter),c->filter);ReleaseSRWLockShared(&c->lock);
     if(revision==c->saved_revision)return 1;
     quote(filter,quoted);
-    snprintf(doc,sizeof(doc),"{\"targetGuid\":\"%llu\",\"reminders\":%s,\"sound\":%s,\"filter\":%s}",(unsigned long long)target,reminders?"true":"false",sound?"true":"false",quoted);
+    snprintf(doc,sizeof(doc),"{\"targetGuid\":\"%llu\",\"reminders\":%s,\"sound\":%s,\"filter\":%s,\"sameSpeciesOnly\":%s,\"focusAttrId\":\"%u\"}",
+        (unsigned long long)target,reminders?"true":"false",sound?"true":"false",quoted,same_species?"true":"false",focus_attr);
     if(!OK(c->config->write_atomic(c->config->user,sv(SETTINGS),1,bytes(doc))))return 0;
     AcquireSRWLockExclusive(&c->lock);c->saved_revision=revision;ReleaseSRWLockExclusive(&c->lock);return 1;
 }
@@ -509,7 +528,8 @@ static void CABBIRD_CALL update(void *raw,double dt) {
     }
     queue_save(c);
 }
-static int pet_matches_filter(const PtPet *p,const char *filter) {
+static int pet_matches_filter(const PtPet *p,const char *filter,int species_only) {
+    if(species_only>0&&p->config!=species_only)return 0;
     if(!filter[0])return 1;
     char id[32],species[32];snprintf(id,sizeof(id),"%llu",(unsigned long long)p->guid);snprintf(species,sizeof(species),"%d",p->config);
     return strstr(p->name,filter)||strstr(id,filter)||strstr(species,filter);
@@ -538,28 +558,38 @@ static void pet_identity(Context *c,const PtPet *p) {
 }
 static int candidate_order(const void *left,const void *right) {
     const Candidate *a=left,*b=right;
+    if(a->focus_gain!=b->focus_gain)return a->focus_gain>b->focus_gain?-1:1;
     if(a->dimensions!=b->dimensions)return a->dimensions>b->dimensions?-1:1;
     if(a->gain!=b->gain)return a->gain>b->gain?-1:1;
     return (a->guid>b->guid)-(a->guid<b->guid);
 }
-/* Rebuild only for a new complete snapshot or an explicit target change. */
-static void prepare_candidates(Context *c,const Model *m,const PtPet *target) {
-    if(c->candidate_revision==m->revision&&c->candidate_target==target->guid)return;
+/* Rebuild only for a new complete snapshot, target or attribute filter.
+ * Best levels and exclusion counts always describe the whole same-species bag. */
+static void prepare_candidates(Context *c,const Model *m,const PtPet *target,unsigned focus_attr) {
+    if(c->candidate_revision==m->revision&&c->candidate_target==target->guid&&c->candidate_focus==focus_attr)return;
     c->candidate_revision=m->revision;
-    if(c->candidate_target!=target->guid)c->candidate_page=0;
-    c->candidate_target=target->guid;c->candidate_count=0;
+    if(c->candidate_target!=target->guid||c->candidate_focus!=focus_attr)c->candidate_page=0;
+    c->candidate_target=target->guid;c->candidate_focus=focus_attr;c->candidate_count=0;
+    c->same_count=c->usable_count=c->protected_count=c->unknown_count=0;
     for(unsigned j=0;j<6;j++)c->best_levels[j]=target->stats[j].level;
     for(size_t i=0;i<m->count;i++) {
-        const PtPet *p=&m->pets[i];unsigned mask=pt_improvements(target,p);if(!mask)continue;
-        Candidate entry={i,0,0,p->guid};
+        const PtPet *p=&m->pets[i];
+        if(p->guid==target->guid||p->config!=target->config)continue;
+        ++c->same_count;
+        if(p->blocked){++c->protected_count;continue;}
+        if(!p->readable){++c->unknown_count;continue;}
+        unsigned mask=pt_improvements(target,p);if(!mask)continue;
+        Candidate entry={.index=i,.guid=p->guid};++c->usable_count;
         for(unsigned j=0;j<6;j++)if(mask&(1u<<j)) {
             ++entry.dimensions;
             for(unsigned k=0;k<6;k++)if(target->stats[j].id==p->stats[k].id) {
-                entry.gain+=(uint64_t)p->stats[k].level-target->stats[j].level;
+                unsigned gain=p->stats[k].level-target->stats[j].level;
+                entry.gain+=gain;
+                if(target->stats[j].id==focus_attr)entry.focus_gain=gain;
                 if(p->stats[k].level>c->best_levels[j])c->best_levels[j]=p->stats[k].level;
             }
         }
-        c->candidates[c->candidate_count++]=entry;
+        if(!focus_attr||entry.focus_gain)c->candidates[c->candidate_count++]=entry;
     }
     qsort(c->candidates,c->candidate_count,sizeof(c->candidates[0]),candidate_order);
 }
@@ -659,20 +689,27 @@ static void draw_banner(Context *c) {
     if(more[0])banner_line(c,more,x,&y,text_width,18,CABBIRD_RGBA_V1(218,228,240,255));
     banner_line(c,hint,x,&y,text_width,18,CABBIRD_RGBA_V1(218,228,240,255));
 }
-static const PtPet *choose_pet(Context *c,const Model *m,uint64_t target_guid) {
-    const CabbirdUiServiceV1 *ui=c->ui;char filter[192],b[1600];
-    AcquireSRWLockShared(&c->lock);copy(filter,sizeof(filter),c->filter);ReleaseSRWLockShared(&c->lock);
+static const PtPet *choose_pet(Context *c,const Model *m,const PtPet *target) {
+    const CabbirdUiServiceV1 *ui=c->ui;char filter[192],b[1600];int same_species;
+    uint64_t target_guid=target?target->guid:0;
+    AcquireSRWLockShared(&c->lock);copy(filter,sizeof(filter),c->filter);same_species=c->same_species;ReleaseSRWLockShared(&c->lock);
     label(c,"settings.filter","Search name or ID");
     if(ui->struct_size>=offsetof(CabbirdUiServiceV1,set_next_item_width)+sizeof(ui->set_next_item_width)&&ui->set_next_item_width)
         ui->set_next_item_width(ui->user,-1);
     int changed=ui->input_text(ui->user,sv("##pet-filter"),filter,sizeof(filter),0);
-    if(filter[0]&&action(c,"pets.clear","Clear search",0,1)){filter[0]=0;changed=1;}
+    if(target) {
+        tr(c,"pets.same","Only current species",NULL,0,b,sizeof(b));
+        if(ui->checkbox(ui->user,sv(b),&same_species))changed=1;
+    }
+    if((filter[0]||same_species)&&action(c,"pets.clear","Clear search / filters",0,1)){filter[0]=0;same_species=0;changed=1;}
     if(changed) {
-        AcquireSRWLockExclusive(&c->lock);copy(c->filter,sizeof(c->filter),filter);++c->settings_revision;ReleaseSRWLockExclusive(&c->lock);
+        AcquireSRWLockExclusive(&c->lock);copy(c->filter,sizeof(c->filter),filter);c->same_species=same_species;++c->settings_revision;ReleaseSRWLockExclusive(&c->lock);
         c->page=0;queue_save(c);
     }
+    /* A missing target must never leave the picker trapped in its old species. */
+    int species_only=same_species&&target?target->config:0;
     size_t matched=0;
-    for(size_t i=0;i<m->count;i++)if(pet_matches_filter(&m->pets[i],filter))++matched;
+    for(size_t i=0;i<m->count;i++)if(pet_matches_filter(&m->pets[i],filter,species_only))++matched;
     char count[24],found[24];snprintf(count,sizeof(count),"%llu",(unsigned long long)m->count);snprintf(found,sizeof(found),"%llu",(unsigned long long)matched);
     CabbirdStringViewV1 args[]={sv(count),sv(found)};tr(c,"pets.count","Owned: {0} | matches: {1}",args,2,b,sizeof(b));wrapped(c,b);
     if(!matched) {
@@ -684,7 +721,7 @@ static const PtPet *choose_pet(Context *c,const Model *m,uint64_t target_guid) {
     pager(c,&c->page,matched,"inventory");
     size_t skipped=0,listed=0;
     for(size_t i=0;i<m->count&&listed<PAGE_SIZE;i++) {
-        const PtPet *p=&m->pets[i];if(!pet_matches_filter(p,filter))continue;
+        const PtPet *p=&m->pets[i];if(!pet_matches_filter(p,filter,species_only))continue;
         if(skipped++<(size_t)c->page*PAGE_SIZE)continue;
         char title[256],preview[1024]={0},selection[128];pet_title(c,p,title,sizeof(title));
         if(p->readable)for(unsigned j=0;j<6;j++) {
@@ -704,7 +741,7 @@ static const PtPet *choose_pet(Context *c,const Model *m,uint64_t target_guid) {
     }
     return NULL;
 }
-static void stats_table(Context *c,const Model *m,const PtPet *target) {
+static void stats_table(Context *c,const Model *m,const PtPet *target,unsigned *focus_attr) {
     const CabbirdUiServiceV1 *ui=c->ui;
     if(!ui->begin_table(ui->user,sv("baseline-stats"),c->show_identity?4:3,CABBIRD_UI_TABLE_V1_SIZING_STRETCH_PROP,0,0))return;
     ui->table_next_row(ui->user);ui->table_next_column(ui->user);label(c,"stat.attribute","Attribute");
@@ -712,7 +749,10 @@ static void stats_table(Context *c,const Model *m,const PtPet *target) {
     if(c->show_identity){ui->table_next_column(ui->user);label(c,"stat.value","Potential value");}
     ui->table_next_column(ui->user);label(c,"stat.best","Best usable partner");
     for(unsigned i=0;i<6;i++) {
-        char n[96];ui->table_next_row(ui->user);ui->table_next_column(ui->user);ui->text(ui->user,sv(m->attrs[i].name));
+        char n[160];ui->table_next_row(ui->user);ui->table_next_column(ui->user);
+        snprintf(n,sizeof(n),"%s###focus-%u",m->attrs[i].name,target->stats[i].id);
+        if(selected_button(c,n,-1,*focus_attr==target->stats[i].id,1))
+            *focus_attr=*focus_attr==target->stats[i].id?0:target->stats[i].id;
         ui->table_next_column(ui->user);snprintf(n,sizeof(n),"%u",target->stats[i].level);ui->text(ui->user,sv(n));
         if(c->show_identity){ui->table_next_column(ui->user);snprintf(n,sizeof(n),"%d",target->stats[i].value);ui->text(ui->user,sv(n));}
         ui->table_next_column(ui->user);
@@ -728,11 +768,43 @@ static void overview(Context *c,const Model *m,const PtPet *target) {
     CabbirdStringViewV1 args[]={sv(title)};tr(c,"target.title","Training: {0}",args,1,b,sizeof(b));wrapped(c,b);
     if(c->show_identity)pet_identity(c,target);
     if(!target->readable){label(c,"error.attributes","Potential data is incomplete");return;}
-    prepare_candidates(c,m,target);
-    stats_table(c,m,target);ui->separator(ui->user);
+    unsigned focus_attr;
+    AcquireSRWLockShared(&c->lock);focus_attr=c->focus_attr;ReleaseSRWLockShared(&c->lock);
+    /* Unknown IDs from another game version fall back to all attributes. */
+    int valid_focus=focus_attr==0;
+    for(unsigned i=0;i<6;i++)if(target->stats[i].id==focus_attr)valid_focus=1;
+    if(!valid_focus)focus_attr=0;
+    unsigned before=focus_attr;
+    prepare_candidates(c,m,target,focus_attr);
+    label(c,"candidates.filter.hint","Click an attribute to filter partners; click it again to show all");
+    stats_table(c,m,target,&focus_attr);
+    if(focus_attr&&action(c,"candidates.all","All attributes",0,1))focus_attr=0;
+    if(before!=focus_attr) {
+        AcquireSRWLockExclusive(&c->lock);c->focus_attr=focus_attr;++c->settings_revision;ReleaseSRWLockExclusive(&c->lock);
+        queue_save(c);prepare_candidates(c,m,target,focus_attr);
+    }
+    ui->separator(ui->user);
+    char same[24],usable[24],protected[24],unknown[24];
+    snprintf(same,sizeof(same),"%llu",(unsigned long long)c->same_count);snprintf(usable,sizeof(usable),"%llu",(unsigned long long)c->usable_count);
+    snprintf(protected,sizeof(protected),"%llu",(unsigned long long)c->protected_count);snprintf(unknown,sizeof(unknown),"%llu",(unsigned long long)c->unknown_count);
+    CabbirdStringViewV1 summary[]={sv(same),sv(usable),sv(protected),sv(unknown)};
+    tr(c,"candidates.summary","Same species {0} | usable {1} | protected {2} | awaiting data {3}",summary,4,b,sizeof(b));wrapped(c,b);
+    if(c->protected_count||c->unknown_count)label(c,"candidates.excluded","Locked, non-releasable and trial pets are protected; incomplete data waits for the next refresh");
     char count[24];snprintf(count,sizeof(count),"%llu",(unsigned long long)c->candidate_count);
-    CabbirdStringViewV1 ca[]={sv(count)};tr(c,"candidates.title","Usable partners: {0} | most improved attributes first",ca,1,b,sizeof(b));wrapped(c,b);
-    if(!c->candidate_count){label(c,"candidates.empty","No usable partner yet; new matching pets are compared automatically");return;}
+    if(focus_attr) {
+        const char *name="";for(unsigned i=0;i<6;i++)if(target->stats[i].id==focus_attr)name=m->attrs[i].name;
+        CabbirdStringViewV1 ca[]={sv(name),sv(count)};
+        tr(c,"candidates.focus","{0}: {1} partners | highest gain first",ca,2,b,sizeof(b));wrapped(c,b);
+        label(c,"candidates.filter.notice","This filter affects the list only; reminders still cover every attribute");
+    } else {
+        CabbirdStringViewV1 ca[]={sv(count)};tr(c,"candidates.title","Usable partners: {0} | most improved attributes first",ca,1,b,sizeof(b));wrapped(c,b);
+    }
+    if(!c->candidate_count) {
+        if(focus_attr)label(c,"candidates.focus.empty","No partner improves this attribute; use All attributes to see other upgrades");
+        else if(!c->same_count)label(c,"candidates.species.empty","No other pet of this species yet; new matching pets are compared automatically");
+        else label(c,"candidates.empty","No usable partner yet; new matching pets are compared automatically");
+        return;
+    }
     pager(c,&c->candidate_page,c->candidate_count,"partners");
     size_t pages=(c->candidate_count+PAGE_SIZE-1)/PAGE_SIZE;if(c->candidate_page>=(int)pages)c->candidate_page=(int)pages-1;
     size_t first=(size_t)c->candidate_page*PAGE_SIZE,end=first+PAGE_SIZE;if(end>c->candidate_count)end=c->candidate_count;
@@ -741,6 +813,7 @@ static void overview(Context *c,const Model *m,const PtPet *target) {
         const Candidate *entry=&c->candidates[i];const PtPet *p=&m->pets[entry->index];
         char rank[24],dimensions[24],delta[1800];snprintf(rank,sizeof(rank),"%llu",(unsigned long long)(i+1));snprintf(dimensions,sizeof(dimensions),"%u",entry->dimensions);
         pet_title(c,p,title,sizeof(title));CabbirdStringViewV1 row[]={sv(rank),sv(title),sv(dimensions)};
+        if(i==0)label(c,"candidates.recommended","First to review");
         tr(c,"candidates.pet","#{0} {1} | improves {2} attributes",row,3,b,sizeof(b));wrapped(c,b);
         if(c->show_identity)pet_identity(c,p);
         changes(c,m,target,p,delta,sizeof(delta));wrapped(c,delta);ui->separator(ui->user);
@@ -787,11 +860,12 @@ static void CABBIRD_CALL draw(void *raw,const CabbirdUiServiceV1 *ui) {
             else if(m->state==NO_WORLD)label(c,"error.world","Enter the game, then refresh");
             else if(m->state==INCOMPLETE)label(c,"error.incomplete","Pet data changed during read: refresh again");
             else if(m->state==CAPACITY_ERROR)label(c,"error.capacity","Inventory tracking limit reached: reload this plugin");
+            else label(c,"pets.loading","Reading owned pets...");
             c->windows->end(c->windows->user,c->window);return;
         }
         if(c->choosing) {
             if(target_guid&&!target)label(c,"target.missing","Selected pet is no longer owned; choose another");
-            const PtPet *chosen=choose_pet(c,m,target_guid);if(chosen)target=chosen;
+            const PtPet *chosen=choose_pet(c,m,target);if(chosen)target=chosen;
         }
         if(!c->choosing&&target)overview(c,m,target);
     }
@@ -850,6 +924,6 @@ static CabbirdStatusV1 CABBIRD_CALL stop(void *raw,uint32_t deadline) {
 static void CABBIRD_CALL unload(void *raw) { if(raw)HeapFree(GetProcessHeap(),0,raw); }
 CABBIRD_SDK_EXPORT CabbirdStatusV1 CABBIRD_CALL CabbirdPluginEntryV1(CabbirdPluginDescriptorV1 *d) {
     if(!d||d->struct_size<sizeof(*d)||d->api_major!=1)return status(1,"invalid descriptor");
-    d->api_minor=0;d->id=sv("local.pet-training-assistant");d->name=sv("Pet Training Assistant");d->author=sv("Local");d->version=sv("0.2.3");
+    d->api_minor=0;d->id=sv("local.pet-training-assistant");d->name=sv("Pet Training Assistant");d->author=sv("Local");d->version=sv("0.3.0+local.usability.1");
     d->on_load=load;d->on_start=start;d->on_stop=stop;d->on_unload=unload;d->on_update=update;d->on_draw=draw;return status(0,NULL);
 }
