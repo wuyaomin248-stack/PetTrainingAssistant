@@ -2,7 +2,7 @@
 
 比较奇波六维潜能、筛选更好陪练，新捕获符合条件的奇波时以横幅和提示音提醒。
 
-**源码版本 0.3.0+local.usability.1 · Windows x64 · Cabbird 1.2.x（SDK 1.2.0）**
+**源码版本 0.3.0+local.usability.1 · Windows x64 · Cabbird 1.5.1（SDK 1.2.0）**
 
 最新源码增加同种筛选、按潜能找陪练和推荐排序；公开安装包仍为 0.2.3，不含这些新增功能。使用新版请按[构建方法](BUILD.md)编译。
 
@@ -50,7 +50,7 @@
 
 严格编译、六维比较、排序、去重、提醒及公开 DLL 回调测试已通过；5999 / 6000 毫秒边界、未读保留和新批次重新计时有回归验证，已有 WeGame 热加载记录。**真实新捕获后的 6 秒画面、实际听感及展开布局仍待游戏内确认**。
 
-通过 [Cabbird 主仓库](https://github.com/CabbirdAP/Cabbird)的公开 C ABI 实现，构建用 [v1.2.0 SDK](https://github.com/CabbirdAP/Cabbird/tree/v1.2.0)；详见 [来源说明](NOTICE.md)。
+通过 [Cabbird 主仓库](https://github.com/CabbirdAP/Cabbird)的公开 C ABI 实现，构建用 [v1.2.0 SDK](https://github.com/CabbirdAP/Cabbird/tree/v1.5.1)；详见 [来源说明](NOTICE.md)。
 
 采用 [AGPL-3.0-only](LICENSE)，SDK 保留原许可；游戏名称、商标、画面及数据等权利归各自权利人所有。不附游戏文件、账号数据或个人配置。
 

@@ -19,7 +19,7 @@ def digest(path):
 def inputs():
     return {
         p.relative_to(ROOT).as_posix(): digest(p)
-        for top in (ROOT / "PetTrainingAssistant", ROOT / "Cabbird-1.2.0/include")
+        for top in (ROOT / "PetTrainingAssistant", ROOT / "Cabbird-1.5.1/include")
         for p in top.rglob("*")
         if p.is_file() and p.suffix in {".c", ".h", ".json", ".py"}
         and "out" not in p.relative_to(top).parts
@@ -42,7 +42,7 @@ def main():
     for name in ("policy", "usability", "reminders"):
         exe = OUT / f"test_{name}.exe"
         for command in (
-            [gcc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "Cabbird-1.2.0/include"),
+            [gcc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "Cabbird-1.5.1/include"),
              str(ROOT / f"PetTrainingAssistant/tests/test_{name}.c"), "-o", str(exe), "-lkernel32", "-lmsvcrt"],
             [str(exe)],
         ):

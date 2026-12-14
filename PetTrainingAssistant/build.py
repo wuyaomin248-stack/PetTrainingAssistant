@@ -10,7 +10,7 @@ import pefile
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out/PetTrainingAssistant"
-SDK = ROOT.parent / "Cabbird-1.2.0/include"
+SDK = ROOT.parent / "Cabbird-1.5.1/include"
 
 
 def build():

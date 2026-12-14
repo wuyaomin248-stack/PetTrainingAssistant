@@ -30,4 +30,4 @@ python PetTrainingAssistant/tests/run.py
 
 脚本以 `-Wall -Wextra -Werror` 编译，并校验 x64 PE、公开导出、导入、本地化和服务声明。采用固定链接基址和无时间戳链接；同工具链应与 Release 的 DLL 字节一致。
 
-本仓库包含构建所需的公开 SDK 头文件，独立构建不需要游戏文件或本机配置。SDK 固定为 [Cabbird v1.2.0](https://github.com/CabbirdAP/Cabbird/tree/v1.2.0)。
+本仓库包含构建所需的公开 SDK 头文件，独立构建不需要游戏文件或本机配置。SDK 固定为 [Cabbird v1.5.1](https://github.com/CabbirdAP/Cabbird/tree/v1.5.1)。
